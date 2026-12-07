@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SessionProvider, useSession } from './context/SessionContext';
 import { Sidebar, NavigationTab } from './components/Sidebar';
@@ -23,27 +23,42 @@ import { AuthModal } from './components/auth/AuthModal';
 function MainApp() {
   const { isSessionActive, initNewSession } = useSession();
   const { isAuthModalOpen, closeAuthModal, isAuthenticated } = useAuth();
-  const [currentTab, setCurrentTab] = useState<NavigationTab>('dashboard');
+  const [currentTab, setCurrentTab] = useState<NavigationTab>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') return 'session';
+
+    const tab = params.get('tab') as NavigationTab | null;
+    return tab && ['dashboard', 'session', 'planner', 'history', 'analytics', 'goals', 'settings'].includes(tab)
+      ? tab
+      : 'dashboard';
+  });
+  const lastTrackedTab = useRef<NavigationTab | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [selectedDetailSession, setSelectedDetailSession] = useState<StudySession | null>(null);
 
-  // Auto-start query parameter support (?autostart=1 or tab navigation)
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') {
-        if (!isSessionActive) {
-          initNewSession('Deep Focus Session', 'Computer Science');
-        }
-        setCurrentTab('session');
-      } else if (params.get('tab')) {
-        const tab = params.get('tab') as NavigationTab;
-        if (['dashboard', 'session', 'planner', 'history', 'analytics', 'goals', 'settings'].includes(tab)) {
-          setCurrentTab(tab);
-        }
-      }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1' && !isSessionActive) {
+      initNewSession('Deep Focus Session', 'Computer Science');
     }
   }, []);
+
+  useEffect(() => {
+    if (lastTrackedTab.current === null) {
+      lastTrackedTab.current = currentTab;
+      return;
+    }
+
+    if (lastTrackedTab.current === currentTab) return;
+    lastTrackedTab.current = currentTab;
+
+    const hubSpotWindow = window as Window & {
+      _hsq?: (['setPath', string] | ['trackPageView'])[];
+    };
+    hubSpotWindow._hsq = hubSpotWindow._hsq || [];
+    hubSpotWindow._hsq.push(['setPath', `${window.location.pathname}?tab=${encodeURIComponent(currentTab)}`]);
+    hubSpotWindow._hsq.push(['trackPageView']);
+  }, [currentTab]);
 
   const handleStartSessionCTA = () => {
     if (!isSessionActive) {
